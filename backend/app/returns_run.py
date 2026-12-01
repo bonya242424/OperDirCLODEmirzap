@@ -20,7 +20,7 @@ from .llm import LLMError, get_provider
 from .return_submission import LOCKED_STATUSES, APPROVAL_PREFIX, read_approval, submission_tool, park_submission
 from .return_submission import normalized, supplier_kind
 from .models import ReturnBatch, ReturnGuide, ReturnLine, ReturnRun, ReturnSupplier, utcnow
-from .return_verification import validate_item
+from .return_verification import guard_armtek_invoice, validate_item
 from .return_search import article_variants, matching_offers
 
 log = logging.getLogger(__name__)
@@ -102,7 +102,7 @@ TOOLS = [
     {"name": "supplier_find_product", "description": "Прочитать строки текущего артикула поставщика и сверить бренд; не отправляет заявки.", "input_schema": {"type": "object", "properties": {"line_id": {"type": "integer"}}, "required": ["line_id"]}},
     {"name": "armtek_find_product", "description": "Найти текущий артикул и бренд во всех загруженных строках открытой фактуры Армтека, включая строки ниже начала страницы. Возвращает полные строки, заголовки и элементы управления без обрезки текста всей фактуры.", "input_schema": {"type": "object", "properties": {"line_id": {"type": "integer"}}, "required": ["line_id"]}},
     {"name": "armtek_search_page", "description": "Вернуться к уже открытой вкладке поиска возвратов Армтека после просмотра фактуры. Если вкладки нет, открыть известную страницу /order_return. Возвращает текст и поля поиска; не отправляет заявок.", "input_schema": {"type": "object", "properties": {}}},
-    {"name": "armtek_search_article", "description": "Ввести только артикул текущей строки с реальными событиями клавиатуры и получить подсказки. variant=0 — исходный артикул; ответ содержит все варианты, включая пробелы и короткий запрос. Поле MATNR определяется автоматически: control можно не указывать. После ввода выберите полный артикул и бренд в подсказках.", "input_schema": {"type": "object", "properties": {"line_id": {"type": "integer"}, "control": {"type": "string"}, "variant": {"type": "integer", "minimum": 0}}, "required": ["line_id"]}},
+    {"name": "armtek_search_article", "description": "Ввести полный артикул текущей строки как в сборке, включая /, точки и пробелы, и получить подсказки. variant=0 — точный исходный артикул; следующие варианты пробуют убрать только пробелы, затем все разделители, сохраняя бренд. Инструмент выбирает подсказку только при однозначном совпадении полного нормализованного артикула и бренда. Поле MATNR определяется автоматически.", "input_schema": {"type": "object", "properties": {"line_id": {"type": "integer"}, "control": {"type": "string"}, "variant": {"type": "integer", "minimum": 0}}, "required": ["line_id"]}},
     {"name": "forum_available_returns", "description": "Прочитать только таблицу «Создание возвратов» Форума. Возвращает доступные поставки текущего артикула и бренда с количеством и ссылкой «Отказ от товара», отдельно от истории старых заявок.", "input_schema": {"type": "object", "properties": {"line_id": {"type": "integer"}}, "required": ["line_id"]}},
     {"name": "browser_wait", "description": "Подождать 2 секунды ответа сайта, затем перечитать страницу. Не повторяет отправку.", "input_schema": {"type": "object", "properties": {}}},
     {"name": "browser_controls", "description": "Поля, кнопки и подсказки текущей страницы с названиями и control ID. Прочитай перед заполнением поиска.", "input_schema": {"type": "object", "properties": {}}},
@@ -263,25 +263,19 @@ def run_check(run_id: int) -> None:
         system = SYSTEM
         if hostname == "armtek.ru" or hostname.endswith(".armtek.ru"):
             system += (
-                " Кабинет Армтека: Заказы → Оформление возврата. Поле «Код артикула (точный по номеру)». "
-                "До первого поиска установи обе даты периода так, чтобы они охватывали возможные даты поставки; при необходимости расширь период, чтобы найти доступную строку. "
-                "Текущая дата по умолчанию может не охватывать старые поставки. "
-                "Выбери артикул и бренд, нажми «Получить». Не ограничивайся УПД или датой из сборки: допустима любая найденная фактура с точным артикулом и брендом и достаточным остатком. "
-                "Сохраняй фактический номер УПД поставщика, если он показан на сайте. "
-                "Синяя ссылка фактуры открывает состав в новой вкладке. "
-                "«Количество» — исходное количество в строке, «Возвращено» — уже возвращённое, «Доступно к возврату до» — дата окончания срока. "
-                "Проверь все повторные строки артикула: возвращённая строка не исключает доступность другой. "
-                "Можно оформить несколько товаров одной фактуры, но результат и количество каждого должны быть учтены отдельно. "
-                "Если текущий товар найден в открытой фактуре с точным брендом и достаточным остатком, используй эту поставку независимо от её УПД. "
-                "Если товар не подходит по артикулу, бренду или доступному количеству, вернись к поиску и найди другую доступную строку. "
-                "Отсутствие товара в одной фактуре не означает, что товар не найден или недоступен. "
+                " Кабинет Армтека: Заказы → Оформление возврата. Сначала установи период и отфильтруй список по номеру прихода из текущей строки сборки. "
+                "Целевой номер прихода — значение счёта до последнего слеша с числовым суффиксом: например, «ЮП0682173 /3» означает приход «ЮП0682173». Не отбрасывай другие части номера и не выбирай соседний приход. "
+                "Найди фильтр «номер прихода»/«УПД»/«номер фактуры» в browser_controls, введи целевой номер и примени фильтр до поиска артикула. Если фильтр не виден, перечитай controls и страницу; если его действительно нет, зафиксируй блокер, не переходи к другому приходу. "
+                "Затем введи полный артикул из сборки в поле MATNR, сохраняя слеши, точки и пробелы, выбери из выпадающего списка точный артикул и бренд и нажми «Получить». Если полный ввод не дал подсказки, используй варианты поиска из armtek_search_article: без пробелов, затем без разделителей; выбор всё равно только по точному нормализованному артикулу и бренду. "
+                "Открой приход, чей номер совпал с целевым номером до суффикса, и вызови armtek_find_product для проверки таблицы целиком. В счёте фактуре артикул может быть записан со слешем, точкой или пробелами: сверяй полный код после удаления только разделителей, затем проверь бренд. "
+                "«Количество» — исходное количество в строке, «Возвращено» — уже возвращённое, «Доступно к возврату до» — дата окончания срока. Возвращай только оставшееся доступное количество и только из целевого прихода. "
+                "Если найден другой приход, вернись на страницу поиска и продолжай фильтрацию; наличие товара в другой фактуре не подтверждает текущую строку. "
                 "Для сверки используй armtek_find_product: browser_read может обрезать длинную таблицу. Не делай вывод об отсутствии товара только по началу текста страницы. "
                 "Причина оформления — «Отказ клиента (годный товар)». "
-                " Кабинет Армтека: введи артикул товара в поле поиска, дождись выпадающего списка "
-                "и обязательно выбери в нём товар с сочетанием артикула и бренда из сборки. "
-                "После выбора открой фактуры и выбери любую доступную строку с точным артикулом и брендом, достаточным остатком и неистёкшим сроком. Не требуй совпадения её номера или даты со сборкой. "
-                "Одного ввода артикула без выбора подсказки недостаточно для поиска фактур. "
-                "Если нужного сочетания нет, проверь вариант артикула без разделителей, сохраняя проверку бренда."
+                " Армтек: armtek_search_article вводит полный артикул с исходными спецсимволами и автоматически выбирает только точную подсказку артикула+бренда. "
+                "Для поиска по приходу сначала используй номер до завершающего /N; после выбора товара открой только приход с тем же номером до слеша. "
+                "В счёте фактуре «AB/12.34 5», «AB.12/345» и «AB12345» могут быть одной позицией; сопоставляй после удаления пробелов, точек, дефисов и слешей, но перед возвратом подтверждай бренд и полную строку. "
+                "Одного ввода артикула недостаточно: дождись выпадающего списка и подтверди выбранный товар."
                 " Для ввода артикула используй armtek_search_article: он запускает подсказки событиями клавиатуры. "
                 "Поле получает только артикул, бренд выбирается отдельной подсказкой. Сначала variant=0, при отсутствии нужного товара используй остальные варианты из ответа. "
                 "Связанный с полем список может показывать только бренды: при подтверждённом полном вводе выбери нужный бренд, затем обязательно подтверди полный артикул в фактуре. Отсутствие подсказок без ответа поиска — техническая ошибка, а не отсутствие товара. "
@@ -611,12 +605,28 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
             required_kind = "guided" if name == "supplier_find_product" else "armtek"
             if supplier_kind(f"https://{host}") != required_kind:
                 raise BrowserError("Инструмент другого поставщика недоступен")
+            if required_kind == "armtek":
+                page = mgr.read_text(key, limit=20000)
+                if not re.search(r"Адрес страницы:\s*\S*/invoice/", page):
+                    raise BrowserError("Сначала откройте приход, совпадающий с номером сборки до завершающего /N")
+                guard_armtek_invoice(row, page)
             result = mgr.find_product(key, row.article, row.brand)
             if result.get("selected_brand"):
                 from .return_brands import remember_selection
                 remember_selection(row, result["selected_brand"])
                 db.commit()
                 say(f"Бренд: сборка «{row.brand}», сайт «{result['selected_brand']}»; выбран по точному артикулу")
+            if required_kind == "armtek":
+                from .return_verification import armtek_receipt_key
+                evidence = json.loads(row.check_evidence or "{}")
+                evidence["armtek_receipt_match"] = {
+                    "receipt_key": armtek_receipt_key(row.invoice_no),
+                    "article": row.article, "brand": row.brand, "qty": row.qty,
+                    "run_id": run.id if run else None,
+                }
+                row.check_evidence = json.dumps(evidence, ensure_ascii=False)
+                db.commit()
+                say(f"Армтек: открыт целевой приход {armtek_receipt_key(row.invoice_no)}; проверяю артикул {row.article} · {row.brand}")
             say(f"Товар поставщика: найдено строк {len(result['rows'])} для {row.article} · {row.brand}")
             if result.get("diagnostics"):
                 say("Диагностика строк фактуры: " + json.dumps(result["diagnostics"], ensure_ascii=False))
@@ -624,6 +634,10 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
         if name == "armtek_search_article":
             if not (supplier_kind(f"https://{host}") == "armtek"):
                 raise BrowserError("Этот инструмент доступен только Армтеку")
+            from .return_verification import armtek_receipt_key
+            target_receipt = armtek_receipt_key(row.invoice_no)
+            if not target_receipt:
+                raise BrowserError("В сборке не указан номер прихода Армтека")
             variants = article_variants(row.article, row.brand)
             variant = args.get("variant", 0)
             if type(variant) is not int or not 0 <= variant < len(variants):
@@ -661,7 +675,9 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
             if not result.get("lookup_responses"):
                 say("Запрос подсказок отправлен, но ответ текущего артикула не получен" if result.get("lookup_requests") else "Запрос подсказок текущего артикула не наблюдался: заполнение поля не подтверждает выполнение поиска")
             say("Подсказки Армтека: " + ("; ".join(result.get("suggestions", [])) or f"не появились за {result.get('waited_ms', 8000) / 1000:g} с при подтверждённом вводе «{result['input_value']}»"))
-            return json.dumps({"article": row.article, "brand": row.brand, "variants": variants, **result}, ensure_ascii=False)
+            result["target_receipt"] = target_receipt
+            say(f"Армтек: целевой приход {target_receipt}; введён вариант {variant + 1}/{len(variants)} — «{result['input_value']}»")
+            return json.dumps({"article": row.article, "brand": row.brand, "target_receipt": target_receipt, "variants": variants, **result}, ensure_ascii=False)
         if not (supplier_kind(f"https://{host}") == "forum"):
             raise BrowserError("Этот инструмент доступен только Форуму")
         snapshot = mgr.forum_returns(key)
@@ -758,6 +774,18 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
                 raise BrowserError("Не все варианты артикула проверены через armtek_search_article: " + ", ".join(remaining))
             if not evidence.get("suggestions_observed"):
                 raise BrowserError("Отсутствие товара не подтверждено: ни одного списка подсказок не прочитано. Это техническая ошибка поиска, а не «счёт не найден»")
+        if supplier_kind(f"https://{host}") == "armtek" and status != "error":
+            from .return_verification import armtek_receipt_key
+            evidence = json.loads(row.check_evidence or "{}")
+            receipt = evidence.get("armtek_receipt_match", {})
+            target_receipt = armtek_receipt_key(row.invoice_no)
+            expected_receipt = {
+                "receipt_key": target_receipt, "article": row.article, "brand": row.brand, "qty": row.qty,
+                "run_id": run.id if run else None,
+            }
+            if not target_receipt or receipt != expected_receipt:
+                raise BrowserError("Нельзя записать результат Армтека до проверки целевого прихода и точной строки: вызовите armtek_find_product в открытом приходе")
+            guard_armtek_invoice(row, mgr.read_text(key, limit=20000))
         if status in ("not_found", "already_returned") and (supplier_kind(f"https://{host}") == "forum"):
             snapshot = mgr.forum_returns(key)
             if not snapshot.get("has_creation_section") or normalized(row.article) not in [normalized(v) for v in snapshot.get("search_values", [])]:

@@ -7,8 +7,11 @@ from .return_verification import on_page
 
 
 def article_variants(article, brand):
-    compact = re.sub(r"[\s./-]+", "", article).upper()
-    values = [article.strip(), compact]
+    original = article.strip()
+    compact = re.sub(r"[\s./-]+", "", original).upper()
+    no_spaces = re.sub(r"\s+", "", original)
+    spaced = re.sub(r"[\s./-]+", " ", original).strip()
+    values = [original, no_spaces, compact, spaced]
     if brand.upper().strip() in ("VAG", "VW", "VOLKSWAGEN", "AUDI", "SKODA", "SEAT", "PORSCHE") and 9 < len(compact) <= 12:
         values += [compact[:9] + " " + compact[9:], " ".join([compact[:3], compact[3:6], compact[6:9], compact[9:]])]
         values.append(compact[:9])

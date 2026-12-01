@@ -22,14 +22,22 @@ def on_page(value, page):
     return bool(re.search(pattern, page, re.I))
 
 
+def armtek_receipt_key(value):
+    """Номер прихода в сборке может иметь суффикс /3; для Армтека нужен номер до него."""
+    return re.sub(r"\s*/\s*\d+\s*$", "", str(value or "")).strip()
+
+
 def guard_armtek_invoice(row, page):
-    expected = normalized(re.sub(r"/\s*\d+\s*$", "", row.invoice_no))
+    expected_value = armtek_receipt_key(row.invoice_no)
+    expected = normalized(expected_value)
     address = re.search(r"Адрес страницы:\s*(\S+)", page)
-    if address and "/invoice/" in address.group(1) and expected:
+    if not expected:
+        raise BrowserError("В сборке не указан номер прихода для поиска в Армтеке")
+    if address and "/invoice/" in address.group(1):
         header = re.search(r"УПД\s*[:№]?\s*([A-ZА-ЯЁ]{0,4}\s*\d{4,}(?:\s*/\s*\d+)?)", page, re.I)
-        actual = normalized(re.sub(r"/\s*\d+\s*$", "", header.group(1))) if header else None
-        if (actual and actual != expected) or expected not in normalized(page):
-            raise BrowserError(f"Открыта другая фактура, а текущему товару нужен УПД {row.invoice_no}. Не записывайте ошибку товара: вызовите armtek_search_page и откройте нужную фактуру.")
+        actual = normalized(armtek_receipt_key(header.group(1))) if header else None
+        if (actual and actual != expected) or not on_page(expected_value, page):
+            raise BrowserError(f"Открыт другой приход. Для текущего товара нужен номер до слеша «{expected_value}» (сборка: {row.invoice_no}). Вернитесь к фильтру прихода Армтека.")
 
 
 def validate_item(db, mgr, key, batch, args, submit=False, line_ids=None):

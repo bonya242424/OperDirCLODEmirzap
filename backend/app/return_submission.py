@@ -133,6 +133,11 @@ def validate_preview(preview, rows, host):
             found[key] = found.get(key, 0) + item["qty"]
         if found != expected:
             raise BrowserError("Артикулы, бренды или количества в итоговой заявке не совпадают со сборкой")
+        from .return_verification import armtek_receipt_key, on_page
+        receipt_keys = {armtek_receipt_key(row.invoice_no) for row in rows}
+        page_text = preview.get("page_text", "")
+        if not receipt_keys or "" in receipt_keys or not all(on_page(key, page_text) for key in receipt_keys):
+            raise BrowserError("Итоговая форма не подтверждает целевой приход Армтека: нужен номер прихода до завершающего /N из сборки")
     elif profile:
         validate_guided_preview(preview, rows, profile)
     else:
