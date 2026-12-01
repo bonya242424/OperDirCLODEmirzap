@@ -37,7 +37,7 @@ def guard_armtek_invoice(row, page):
         header = re.search(r"УПД\s*[:№]?\s*([A-ZА-ЯЁ]{0,4}\s*\d{4,}(?:\s*/\s*\d+)?)", page, re.I)
         actual = normalized(armtek_receipt_key(header.group(1))) if header else None
         if (actual and actual != expected) or not on_page(expected_value, page):
-            raise BrowserError(f"Открыт другой приход. Для текущего товара нужен номер до слеша «{expected_value}» (сборка: {row.invoice_no}). Вернитесь к фильтру прихода Армтека.")
+            raise BrowserError(f"Открыта другая фактура (приход). Для текущего товара нужен номер до слеша «{expected_value}» (сборка: {row.invoice_no}). Вернитесь к фильтру прихода Армтека.")
 
 
 def validate_item(db, mgr, key, batch, args, submit=False, line_ids=None):
