@@ -430,8 +430,10 @@ class BrowserManager:
             from urllib.parse import urlsplit
             host = (urlsplit(page.url).hostname or "").lower()
             is_shate_tab = label.strip() == "Оформить возврат" and (host == "shate-m.ru" or host.endswith(".shate-m.ru")) and await page.evaluate(
-                """([x,y]) => { const el=document.elementFromPoint(x,y); const t=el && el.closest('button,a,[role=tab],[role=button]');
-                return !!t && (t.getAttribute('role') === 'tab' || /^nz-tabs-\d+-tab-\d+$/.test(t.id || '')); }""",
+                """([x,y]) => { const el=document.elementFromPoint(x,y);
+                if (!el) return false;
+                const tab=el.closest('[role="tab"],[id^="nz-tabs-"][id*="-tab-"],.ant-tabs-tab');
+                return !!tab; }""",
                 [x,y],
             )
             is_preview = allow_return_preview and label.strip() == "Оформить возврат" and await page.evaluate(
