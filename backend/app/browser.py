@@ -437,7 +437,17 @@ class BrowserManager:
                 [x,y],
             )
             is_preview = allow_return_preview and label.strip() == "Оформить возврат" and await page.evaluate(
-                "() => location.hostname.endsWith('.armtek.ru') && !/Оформить возврат по фактуре/i.test(document.body.innerText)"
+                """([x,y]) => {
+                    const el=document.elementFromPoint(x,y);
+                    const button=el && el.closest('button,a,input[type=submit],[role=button]');
+                    if(!button || !/\\.armtek\\.ru$/i.test(location.hostname) || !/\\/invoice\\//i.test(location.pathname)) return false;
+                    const modal='[role=dialog],[aria-modal="true"],.modal,.modal-dialog,.modal-content,[class*="modal"],[class*="Modal"]';
+                    const visible=e=>e.getClientRects().length>0;
+                    const hasFinalText=e=>/Оформить\\s+возврат\\s+по\\s+фактуре/i.test(e.innerText || '');
+                    const zone=button.closest('form,'+modal);
+                    const finalModal=Array.from(document.querySelectorAll(modal)).some(e=>visible(e)&&hasFinalText(e));
+                    return !finalModal && !(zone && hasFinalText(zone));
+                }"""
             )
             if allow_return_preview and not is_preview:
                 from urllib.parse import urlsplit
