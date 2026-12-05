@@ -440,10 +440,10 @@ class BrowserManager:
                 """([x,y]) => {
                     const el=document.elementFromPoint(x,y);
                     const button=el && el.closest('button,a,input[type=submit],[role=button]');
-                    if(!button || !/\\.armtek\\.ru$/i.test(location.hostname) || !/\\/invoice\\//i.test(location.pathname)) return false;
+                    if(!button || !(location.hostname === 'armtek.ru' || location.hostname.endsWith('.armtek.ru')) || !location.pathname.includes('/invoice/')) return false;
                     const modal='[role=dialog],[aria-modal="true"],.modal,.modal-dialog,.modal-content,[class*="modal"],[class*="Modal"]';
                     const visible=e=>e.getClientRects().length>0;
-                    const hasFinalText=e=>/Оформить\\s+возврат\\s+по\\s+фактуре/i.test(e.innerText || '');
+                    const hasFinalText=e=>(e.innerText || '').toLocaleLowerCase().includes('оформить возврат по фактуре');
                     const zone=button.closest('form,'+modal);
                     const finalModal=Array.from(document.querySelectorAll(modal)).some(e=>visible(e)&&hasFinalText(e));
                     return !finalModal && !(zone && hasFinalText(zone));
