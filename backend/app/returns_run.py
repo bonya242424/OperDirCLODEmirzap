@@ -650,8 +650,9 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
             current_page = mgr.read_text(key, limit=1000)
             if re.search(r"Адрес страницы:\\s*https://[^/\\s]+/invoice/", current_page):
                 raise BrowserError("Открыта фактура Армтека. Не возвращайтесь к MATNR и не запускайте повторный поиск: вызовите armtek_find_product для сверки товара в текущем приходе")
-            if not re.search(r"Адрес страницы:\\s*https://[^/\\s]+/order_return(?:[?#\\s]|$)", current_page):
-                raise BrowserError("Поиск Армтека доступен только на /order_return. Сначала откройте страницу поиска возврата, затем продолжите поиск товара")
+            if not re.search(r"Адрес страницы:\\s*https://[^/\\s]+/order_return(?:[?#\\s]|$)", current_page) and hasattr(mgr, "armtek_search_page"):
+                mgr.armtek_search_page(key, f"https://{host}/order_return")
+                say("Армтек: автоматически восстановил вкладку поиска перед обращением к MATNR")
             result = mgr.search_article(key, str(args.get("control", "")), variants[variant], article=row.article, brand=row.brand)
             if result["input_value"] != variants[variant]:
                 raise BrowserError(f"В поле введён другой запрос: ожидалось «{variants[variant]}», получено «{result['input_value']}»")
