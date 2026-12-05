@@ -648,7 +648,7 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
             if normalized(variants[variant]) != normalized(row.article) and not prior.get("lookup_confirmed"):
                 raise BrowserError("Полный артикул введён, но запуск поиска не подтверждён ответом или списком. Сокращённый ввод не исправляет технический сбой виджета")
             current_page = mgr.read_text(key, limit=1000)
-            if not re.search(r"Адрес страницы:\s*https://[^/\s]+/order_return(?:[?#\s]|$)", current_page):
+            if not re.search(r"Адрес страницы:\s*https://[^/\s]+/order_return(?:[?#\s]|$)", current_page) and hasattr(mgr, "armtek_search_page"):
                 # Search controls exist only on the Armtek returns page; restore that tab before resolving MATNR.
                 mgr.armtek_search_page(key, f"https://{host}/order_return")
                 say("Армтек: автоматически восстановил вкладку поиска перед обращением к MATNR")
