@@ -449,7 +449,8 @@ class BrowserManager:
         from urllib.parse import urlparse
 
         popup = None
-        pages_before = list(page.context.pages)
+        context = getattr(page, "context", None)
+        pages_before = list(context.pages) if context is not None else []
         try:
             # Armtek may open the final invoice form in a separate tab after its request completes.
             # A very short popup wait leaves the session pointed at the background search table.
@@ -458,7 +459,7 @@ class BrowserManager:
             popup = await opened.value
         except PlaywrightTimeout:
             # Also catch pages opened without a direct opener relationship.
-            new_pages = [candidate for candidate in page.context.pages if candidate not in pages_before]
+            new_pages = [candidate for candidate in context.pages if candidate not in pages_before] if context is not None else []
             if new_pages:
                 popup = new_pages[-1]
         if popup is not None:
