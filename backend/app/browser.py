@@ -757,12 +757,12 @@ class BrowserManager:
             const label = (button.innerText || button.value || '').trim();
             const items = [];
             for (const table of root.querySelectorAll('table')) {
-                const headings = Array.from(table.querySelectorAll('tr')).find(r => /Количество\s+к\s+возврату/i.test(r.innerText));
+                const headings = Array.from(table.querySelectorAll('tr')).find(r => /Количество\s+к\s+возврату|\bК\s+возврату\b/i.test(r.innerText));
                 if (!headings) continue;
                 const cells = Array.from(headings.children).map(e => e.innerText.trim());
                 const a = cells.findIndex(t => /^(Код|Артикул)$/i.test(t));
                 const b = cells.findIndex(t => /^Бренд$/i.test(t));
-                const q = cells.findIndex(t => /Количество\s+к\s+возврату/i.test(t));
+                const q = cells.findIndex(t => /^(?:Количество\s+к\s+возврату|К\s+возврату)$/i.test(t));
                 if (a < 0 || b < 0 || q < 0) continue;
                 for (const row of table.querySelectorAll('tr')) {
                     const c = Array.from(row.children);
