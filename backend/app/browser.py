@@ -447,7 +447,8 @@ class BrowserManager:
                     const zone=button.closest('form,'+modal);
                     const finalModal=Array.from(document.querySelectorAll(modal)).some(e=>visible(e)&&hasFinalText(e));
                     return !finalModal && !(zone && hasFinalText(zone));
-                }"""
+                }""",
+                [x, y],
             )
             if allow_return_preview and not is_preview:
                 from urllib.parse import urlsplit
