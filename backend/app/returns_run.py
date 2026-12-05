@@ -272,7 +272,7 @@ def run_check(run_id: int) -> None:
                 "Если найден другой приход, вернись на страницу поиска и продолжай фильтрацию; наличие товара в другой фактуре не подтверждает текущую строку. "
                 "Для сверки используй armtek_find_product: browser_read может обрезать длинную таблицу. Не делай вывод об отсутствии товара только по началу текста страницы. "
                 "Причина оформления — «Отказ клиента (годный товар)». "
-                " Армтек: armtek_search_article вводит полный артикул с исходными спецсимволами и автоматически выбирает только точную подсказку артикула+бренда. "
+                " Армтек: armtek_search_article используй только на этапе поиска товара; инструмент сам вернёт вкладку на /order_return и обновит список полей MATNR. После открытия /invoice/ больше не ищи MATNR: там проверяй товар через armtek_find_product и продолжай оформление. "
                 "Для поиска по приходу сначала используй номер до завершающего /N; после выбора товара открой только приход с тем же номером до слеша. "
                 "В счёте фактуре «AB/12.34 5», «AB.12/345» и «AB12345» могут быть одной позицией; сопоставляй после удаления пробелов, точек, дефисов и слешей, но перед возвратом подтверждай бренд и полную строку. "
                 "Одного ввода артикула недостаточно: дождись выпадающего списка и подтверди выбранный товар."
@@ -647,6 +647,11 @@ def _tool(db, mgr, key: int, host: str, batch: ReturnBatch, name: str, args: dic
                 raise BrowserError("Сначала выполните полный поиск variant=0 и дождитесь подсказок; сокращённый запрос пока запрещён")
             if normalized(variants[variant]) != normalized(row.article) and not prior.get("lookup_confirmed"):
                 raise BrowserError("Полный артикул введён, но запуск поиска не подтверждён ответом или списком. Сокращённый ввод не исправляет технический сбой виджета")
+            current_page = mgr.read_text(key, limit=1000)
+            if not re.search(r"Адрес страницы:\\s*https://[^/\\s]+/order_return(?:[?#\\s]|$)", current_page):
+                # Search controls exist only on the Armtek returns page; restore that tab before resolving MATNR.
+                mgr.armtek_search_page(key, f"https://{host}/order_return")
+                say("Армтек: автоматически восстановил вкладку поиска перед обращением к MATNR")
             result = mgr.search_article(key, str(args.get("control", "")), variants[variant], article=row.article, brand=row.brand)
             if result["input_value"] != variants[variant]:
                 raise BrowserError(f"В поле введён другой запрос: ожидалось «{variants[variant]}», получено «{result['input_value']}»")
