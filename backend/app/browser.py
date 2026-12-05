@@ -449,12 +449,18 @@ class BrowserManager:
         from urllib.parse import urlparse
 
         popup = None
+        pages_before = list(page.context.pages)
         try:
-            async with page.expect_popup(timeout=700) as opened:
+            # Armtek may open the final invoice form in a separate tab after its request completes.
+            # A very short popup wait leaves the session pointed at the background search table.
+            async with page.expect_popup(timeout=2500) as opened:
                 await page.mouse.click(x, y)
             popup = await opened.value
         except PlaywrightTimeout:
-            pass
+            # Also catch pages opened without a direct opener relationship.
+            new_pages = [candidate for candidate in page.context.pages if candidate not in pages_before]
+            if new_pages:
+                popup = new_pages[-1]
         if popup is not None:
             try:
                 await popup.wait_for_load_state("domcontentloaded", timeout=10000)
